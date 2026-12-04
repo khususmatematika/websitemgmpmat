@@ -6,6 +6,7 @@ use App\Models\AsasScore;
 use App\Models\AssessmentComponent;
 use App\Models\JournalAttendance;
 use App\Models\MaterialTopic;
+use App\Models\RecapExtra;
 use App\Models\RecapWeight;
 use App\Models\SchoolClass;
 use App\Models\ScoreAdjustment;
@@ -123,6 +124,11 @@ class GradeCalculator
             ->when($periodId, fn($q) => $q->where('academic_year_id', $periodId))
             ->pluck('score', 'student_id');
 
+        // Poin tambahan tugas pasca ASAS
+        $extras = RecapExtra::where('class_id', $class->id)
+            ->when($periodId, fn($q) => $q->where('academic_year_id', $periodId))
+            ->pluck('points', 'student_id');
+
         $adjByTopic = ScoreAdjustment::where('class_id', $class->id)
             ->when($periodId, fn($q) => $q->where('academic_year_id', $periodId))
             ->get()->groupBy('material_topic_id')->map(fn($g) => $g->keyBy('student_id'));
@@ -151,7 +157,11 @@ class GradeCalculator
             }
 
             $asasScore = $asas[$student->id] ?? null;
+            $extra = (int) ($extras[$student->id] ?? 0);
             $totalW = $weightSum + $asasWeight;
+
+            // Nilai sebelum tambahan, lalu tambahan pasca ASAS ditambahkan (maksimal 100)
+            $core = $totalW > 0 ? (int) round(($sum + ($asasScore ?? 0) * $asasWeight) / $totalW) : null;
 
             $rows[] = [
                 'student_id' => $student->id,
@@ -159,7 +169,9 @@ class GradeCalculator
                 'finals' => $finals,
                 'materi_avg' => $weightSum > 0 ? (int) round($sum / $weightSum) : null,
                 'asas' => $asasScore !== null ? (int) $asasScore : null,
-                'final' => $totalW > 0 ? (int) round(($sum + ($asasScore ?? 0) * $asasWeight) / $totalW) : null,
+                'extra' => $extra,
+                'core' => $core,
+                'final' => $core !== null ? min(100, $core + $extra) : null,
             ];
         }
 

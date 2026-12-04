@@ -90,6 +90,14 @@
                                     <td class="py-2 text-center font-bold">{{ $item['asas'] ?? '-' }}</td>
                                     <td class="py-2 text-center text-on-surface-variant">{{ rtrim(rtrim(number_format($item['asas_weight'], 2, '.', ''), '0'), '.') ?: 0 }}</td>
                                 </tr>
+
+                                @if (($item['extra'] ?? 0) > 0)
+                                <tr class="border-t border-outline-variant/50 bg-status-success/5">
+                                    <td class="py-2 font-bold text-status-success">Tambahan tugas pasca ASAS</td>
+                                    <td class="py-2 text-center font-bold text-status-success">+{{ $item['extra'] }}</td>
+                                    <td class="py-2 text-center text-on-surface-variant">-</td>
+                                </tr>
+                                @endif
                             </tbody>
                             <tfoot>
                                 <tr class="border-t-2 border-outline-variant">
@@ -101,8 +109,7 @@
                         </table>
                     </div>
                     <p class="text-[11px] text-on-surface-variant">
-                        Nilai akhir = (jumlah nilai x bobot) / total bobot. Komponen yang belum ada nilainya dihitung 0.
-                    </p>
+                        Nilai akhir = (jumlah nilai x bobot) / total bobot, ditambah poin tambahan bila ada (maksimal 100). Komponen yang belum ada nilainya dihitung 0.
 
                     @if (!empty($item['targets']))
                     <div class="border-t border-outline-variant pt-3">

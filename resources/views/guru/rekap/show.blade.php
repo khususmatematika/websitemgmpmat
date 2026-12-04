@@ -16,7 +16,9 @@
 <div class="flex flex-col md:flex-row md:items-center justify-between gap-3">
     <div>
         <h1 class="font-headline text-2xl font-bold text-navy-deep">Rekap Nilai {{ $kelas->name }}</h1>
-        <p class="text-on-surface-variant text-sm">{{ $period->label }} &middot; Nilai Akhir = (jumlah nilai materi x bobot + ASAS x bobot ASAS) / total bobot.</p>
+        <p class="text-on-surface-variant text-sm">
+            {{ $period->label }} &middot; Nilai Akhir = (jumlah nilai materi x bobot + ASAS x bobot ASAS) / total bobot, lalu ditambah poin tambahan pasca ASAS (maksimal 100).
+        </p>
     </div>
     <div class="flex flex-wrap items-center gap-2">
         <form method="GET" action="{{ route('guru.rekap.show', $kelas) }}">
@@ -56,7 +58,7 @@
 <form method="POST" action="{{ route('guru.rekap.save', $kelas) }}" class="bg-white rounded-xl shadow-sm border border-outline-variant/30 p-6">
     @csrf
     <div class="overflow-x-auto">
-        <table class="w-full text-sm" style="min-width: {{ 420 + $recap['topics']->count() * 130 }}px">
+        <table class="w-full text-sm" style="min-width: {{ 520 + $recap['topics']->count() * 130 }}px">
             <thead class="bg-surface-container-low text-on-surface-variant">
                 <tr>
                     <th class="p-3 text-left">Nama Siswa</th>
@@ -79,6 +81,10 @@
                                {{ $isReadOnly ? 'disabled' : '' }}
                                class="no-spinner w-14 text-center rounded-md border-outline-variant text-xs disabled:bg-surface-container">
                     </th>
+                    <th class="p-3 text-center bg-status-success/10 align-top">
+                        <span class="block text-xs font-bold leading-tight">Tambahan<br>Pasca ASAS</span>
+                        <span class="text-[10px] font-normal">poin</span>
+                    </th>
                     <th class="p-3 text-center">Nilai<br>Akhir</th>
                 </tr>
             </thead>
@@ -98,6 +104,11 @@
                                value="{{ $row['asas'] }}" {{ $isReadOnly ? 'disabled' : '' }}
                                class="asas-input no-spinner w-16 text-center rounded-md border-outline-variant text-sm disabled:bg-surface-container">
                     </td>
+                    <td class="p-2 text-center bg-status-success/5">
+                        <input type="number" min="0" max="100" step="1" name="extra[{{ $row['student_id'] }}]"
+                               value="{{ $row['extra'] > 0 ? $row['extra'] : '' }}" placeholder="0" {{ $isReadOnly ? 'disabled' : '' }}
+                               class="extra-input no-spinner w-16 text-center rounded-md border-status-success/40 text-sm text-status-success font-bold bg-status-success/5 disabled:bg-surface-container">
+                    </td>
                     <td class="p-2 text-center font-bold text-blue-600 final-cell">{{ $row['final'] ?? '-' }}</td>
                 </tr>
                 @endforeach
@@ -106,8 +117,8 @@
     </div>
 
     @unless ($isReadOnly)
-    <p class="text-xs text-on-surface-variant mt-3">Nilai materi dihitung otomatis dari menu Input Nilai. Yang bisa diubah di sini hanya bobot dan nilai ASAS.</p>
-    <button type="submit" class="mt-4 bg-math-teal text-white px-8 py-3 rounded-md font-bold">Simpan Bobot dan ASAS</button>
+    <p class="text-xs text-on-surface-variant mt-3">Nilai materi dihitung otomatis dari menu Input Nilai. Yang bisa diubah di sini: bobot, nilai ASAS, dan poin tambahan tugas pasca ASAS.</p>
+    <button type="submit" class="mt-4 bg-math-teal text-white px-8 py-3 rounded-md font-bold">Simpan Bobot, ASAS, dan Tambahan</button>
     @endunless
 </form>
 
@@ -124,12 +135,17 @@ function recalcRecap() {
             sum += parseFloat(s.dataset.value || 0) * (tw[s.dataset.topic] || 0);
         });
         const asas = parseFloat(tr.querySelector('.asas-input').value || 0);
+        const extra = parseFloat(tr.querySelector('.extra-input').value || 0);
+
         tr.querySelector('.materi-avg').textContent = topicWeightSum > 0 ? Math.round(sum / topicWeightSum) : '-';
+
         const total = topicWeightSum + aw;
-        tr.querySelector('.final-cell').textContent = total > 0 ? Math.round((sum + asas * aw) / total) : '-';
+        tr.querySelector('.final-cell').textContent = total > 0
+            ? Math.min(100, Math.round((sum + asas * aw) / total) + Math.round(extra))
+            : '-';
     });
 }
-document.querySelectorAll('.topic-weight, #asas-weight, .asas-input').forEach(i => i.addEventListener('input', recalcRecap));
+document.querySelectorAll('.topic-weight, #asas-weight, .asas-input, .extra-input').forEach(i => i.addEventListener('input', recalcRecap));
 </script>
 @endif
 @endsection

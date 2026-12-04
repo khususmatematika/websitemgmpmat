@@ -277,6 +277,7 @@ class PublicGradeController extends Controller
                 'topic_count' => $recap['topics']->count(),
                 'asas' => $row['asas'],
                 'asas_weight' => $recap['asasWeight'],
+                'extra' => $row['extra'] ?? 0,
                 'topics' => $detailTopics,
                 'targets' => AsasTarget::compute($recap, $row, $prevScores),
             ]);

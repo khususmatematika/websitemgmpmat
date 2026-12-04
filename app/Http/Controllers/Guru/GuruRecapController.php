@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Guru;
 use App\Http\Controllers\Controller;
 use App\Models\AcademicYear;
 use App\Models\AsasScore;
+use App\Models\RecapExtra;
 use App\Models\RecapWeight;
 use App\Models\SchoolClass;
 use App\Services\GradeCalculator;
@@ -43,7 +44,7 @@ class GuruRecapController extends Controller
     {
         $teacherId = Auth::guard('guru')->id();
         $classes = SchoolClass::taughtBy($teacherId, true)
-    ->withCount('students')->orderBy('name')->get();
+            ->withCount('students')->orderBy('name')->get();
 
         return view('guru.rekap.index', ['classes' => $classes] + $this->nav());
     }
@@ -77,6 +78,8 @@ class GuruRecapController extends Controller
             'asas_weight' => 'nullable|numeric|min:0|max:1000',
             'asas' => 'nullable|array',
             'asas.*' => 'nullable|numeric|min:0|max:100',
+            'extra' => 'nullable|array',
+            'extra.*' => 'nullable|numeric|min:0|max:100',
         ]);
 
         foreach ($request->input('topic_weights', []) as $topicId => $w) {
@@ -103,7 +106,22 @@ class GuruRecapController extends Controller
             );
         }
 
-        return redirect()->route('guru.rekap.show', $kelas)->with('status', 'Bobot dan nilai ASAS berhasil disimpan.');
+        // Tambahan tugas pasca ASAS: kosong atau 0 menghapus catatan
+        foreach ($request->input('extra', []) as $studentId => $points) {
+            $points = ($points === null || $points === '') ? 0 : (int) round((float) $points);
+
+            if ($points <= 0) {
+                RecapExtra::where('academic_year_id', $active->id)
+                    ->where('class_id', $kelas->id)->where('student_id', $studentId)->delete();
+                continue;
+            }
+            RecapExtra::updateOrCreate(
+                ['academic_year_id' => $active->id, 'class_id' => $kelas->id, 'student_id' => $studentId],
+                ['points' => $points]
+            );
+        }
+
+        return redirect()->route('guru.rekap.show', $kelas)->with('status', 'Bobot, nilai ASAS, dan tambahan berhasil disimpan.');
     }
 
     public function export(Request $request, SchoolClass $kelas)
@@ -126,6 +144,7 @@ class GuruRecapController extends Controller
         }
         $sheet->setCellValue([$col++, 1], 'Rata-rata Materi');
         $sheet->setCellValue([$col++, 1], 'ASAS (bobot ' . $recap['asasWeight'] . ')');
+        $sheet->setCellValue([$col++, 1], 'Tambahan Pasca ASAS');
         $sheet->setCellValue([$col, 1], 'Nilai Akhir');
 
         $r = 2;
@@ -137,6 +156,7 @@ class GuruRecapController extends Controller
             }
             $sheet->setCellValue([$col++, $r], $row['materi_avg'] ?? '-');
             $sheet->setCellValue([$col++, $r], $row['asas'] ?? '-');
+            $sheet->setCellValue([$col++, $r], $row['extra'] > 0 ? $row['extra'] : 0);
             $sheet->setCellValue([$col, $r], $row['final'] ?? '-');
             $r++;
         }
