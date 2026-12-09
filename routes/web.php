@@ -40,6 +40,7 @@ use App\Http\Controllers\Admin\AdminBackupController;
 use App\Http\Controllers\Guru\GuruPreviousGradeController;
 use App\Http\Controllers\Admin\AdminPasswordResetController;
 use App\Http\Controllers\Admin\AdminImpersonateController;
+use App\Http\Controllers\Admin\AdminWorkReviewController;
 
 // ================= BERANDA =================
 Route::get('/', [HomeController::class, 'index'])->name('home');
@@ -230,6 +231,12 @@ Route::prefix('admin')->name('admin.')->group(function () {
         
         Route::post('/akses-akun/{type}/{id}', [AdminImpersonateController::class, 'start'])
             ->whereIn('type', ['guru', 'siswa'])->whereNumber('id')->name('impersonate.start');
+
+        
+
+        Route::get('/karya-siswa/{work}/tinjau', [AdminWorkReviewController::class, 'show'])->name('karya-siswa.preview');
+Route::post('/karya-siswa/{work}/setujui', [AdminWorkReviewController::class, 'approve'])->name('karya-siswa.approve-review');
+Route::post('/karya-siswa/{work}/tolak', [AdminWorkReviewController::class, 'reject'])->name('karya-siswa.reject-review');
     });
     
 });
