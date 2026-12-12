@@ -1,5 +1,11 @@
 @foreach ($navItems as $item)
-    @php $isActive = !empty($item['active']) && request()->routeIs($item['active']); @endphp
+    @php
+        // Menu lama sudah digabung ke Rekap Nilai Kelas
+        if (str_contains($item['url'] ?? '', 'nilai-semester-lalu')) {
+            continue;
+        }
+        $isActive = !empty($item['active']) && request()->routeIs($item['active']);
+    @endphp
     <a href="{{ $item['url'] }}"
        @if (!empty($item['external'])) target="_blank" rel="noopener" @endif
        data-tip="{{ $item['label'] }}"

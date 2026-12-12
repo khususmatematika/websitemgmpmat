@@ -15,9 +15,15 @@
 
 <div class="flex flex-col md:flex-row md:items-center justify-between gap-3">
     <div>
-        <h1 class="font-headline text-2xl font-bold text-navy-deep">Rekap Nilai {{ $kelas->name }}</h1>
+        <h1 class="font-headline text-2xl font-bold text-navy-deep">
+            Rekap Nilai {{ $kelas->name }}
+            @if ($isAdvanced)
+                <span class="ml-1 align-middle text-xs bg-primary/10 text-primary px-2 py-0.5 rounded-full">Kelas Lanjut</span>
+            @endif
+        </h1>
         <p class="text-on-surface-variant text-sm">
-            {{ $period->label }} &middot; Nilai Akhir = (jumlah nilai materi x bobot + ASAS x bobot ASAS) / total bobot, lalu ditambah poin tambahan pasca ASAS (maksimal 100).
+            {{ $period->label }}@if ($current) &middot; semester {{ $current }}@endif.
+            Nilai Akhir = (jumlah nilai materi x bobot + ASAS x bobot ASAS) / total bobot, lalu ditambah poin tambahan pasca ASAS (maksimal 100).
         </p>
     </div>
     <div class="flex flex-wrap items-center gap-2">
@@ -58,10 +64,18 @@
 <form method="POST" action="{{ route('guru.rekap.save', $kelas) }}" class="bg-white rounded-xl shadow-sm border border-outline-variant/30 p-6">
     @csrf
     <div class="overflow-x-auto">
-        <table class="w-full text-sm" style="min-width: {{ 520 + $recap['topics']->count() * 130 }}px">
+        <table class="w-full text-sm" style="min-width: {{ 640 + $recap['topics']->count() * 130 + count($semesters) * 90 }}px">
             <thead class="bg-surface-container-low text-on-surface-variant">
                 <tr>
                     <th class="p-3 text-left">Nama Siswa</th>
+
+                    @foreach ($semesters as $sem)
+                    <th class="p-3 text-center bg-primary/5 align-top">
+                        <span class="block text-xs font-bold">Sem {{ $sem }}</span>
+                        <span class="text-[10px] font-normal">{{ ['X', 'XI', 'XII'][intdiv($sem - 1, 2)] }} {{ $sem % 2 === 1 ? 'Ganjil' : 'Genap' }}</span>
+                    </th>
+                    @endforeach
+
                     @foreach ($recap['topics'] as $t)
                     <th class="p-3 text-center align-top">
                         <span class="block text-xs font-bold leading-tight mb-1">{{ $t->title }}</span>
@@ -85,13 +99,25 @@
                         <span class="block text-xs font-bold leading-tight">Tambahan<br>Pasca ASAS</span>
                         <span class="text-[10px] font-normal">poin</span>
                     </th>
-                    <th class="p-3 text-center">Nilai<br>Akhir</th>
+                    <th class="p-3 text-center">Nilai Akhir<br><span class="text-[10px] font-normal">{{ $current ? 'Sem ' . $current : '' }}</span></th>
+                    <th class="p-3 text-center bg-primary/5">Tren</th>
                 </tr>
             </thead>
             <tbody>
                 @foreach ($recap['rows'] as $i => $row)
                 <tr class="border-t border-outline-variant" data-row="{{ $i }}">
                     <td class="p-3 font-medium text-navy-deep whitespace-nowrap">{{ $row['name'] }}</td>
+
+                    @foreach ($semesters as $sem)
+                    <td class="p-2 text-center bg-primary/5">
+                        <input type="number" min="0" max="100" step="1"
+                               name="prev[{{ $row['student_id'] }}][{{ $sem }}]"
+                               value="{{ $prev[$row['student_id']][$sem] ?? '' }}"
+                               data-sem="{{ $sem }}" data-row="{{ $i }}" {{ $isReadOnly ? 'disabled' : '' }}
+                               class="prev-input no-spinner w-16 text-center rounded-md border-outline-variant text-sm disabled:bg-surface-container">
+                    </td>
+                    @endforeach
+
                     @foreach ($recap['topics'] as $t)
                     <td class="p-2 text-center">
                         <span class="topic-final font-bold text-navy-deep" data-topic="{{ $t->id }}"
@@ -110,6 +136,9 @@
                                class="extra-input no-spinner w-16 text-center rounded-md border-status-success/40 text-sm text-status-success font-bold bg-status-success/5 disabled:bg-surface-container">
                     </td>
                     <td class="p-2 text-center font-bold text-blue-600 final-cell">{{ $row['final'] ?? '-' }}</td>
+                    <td class="p-2 bg-primary/5">
+                        <div class="trend-cell flex items-center justify-center gap-2 whitespace-nowrap"></div>
+                    </td>
                 </tr>
                 @endforeach
             </tbody>
@@ -117,12 +146,43 @@
     </div>
 
     @unless ($isReadOnly)
-    <p class="text-xs text-on-surface-variant mt-3">Nilai materi dihitung otomatis dari menu Input Nilai. Yang bisa diubah di sini: bobot, nilai ASAS, dan poin tambahan tugas pasca ASAS.</p>
-    <button type="submit" class="mt-4 bg-math-teal text-white px-8 py-3 rounded-md font-bold">Simpan Bobot, ASAS, dan Tambahan</button>
+    <p class="text-xs text-on-surface-variant mt-3">
+        Nilai materi dihitung otomatis dari menu Input Nilai. Yang bisa diisi di sini: nilai semester lalu, bobot, nilai ASAS, dan poin tambahan.
+        Tren membandingkan Nilai Akhir semester ini dengan nilai semester sebelumnya yang terisi.
+        @if ($isAdvanced) Nilai semester lalu di sini khusus jalur Mat Lanjut. @endif
+    </p>
+    <button type="submit" class="mt-4 bg-math-teal text-white px-8 py-3 rounded-md font-bold">Simpan Rekap</button>
     @endunless
 </form>
 
 <script>
+const SEM_COUNT = {{ count($semesters) }};
+
+function sparkline(values) {
+    // values: array (panjang = jumlah semester + 1), null bila kosong
+    const pts = values.map((v, i) => v === null ? null : [i, v]).filter(Boolean);
+    if (pts.length < 2) return '';
+
+    const W = 76, H = 26, pad = 3;
+    const ys = pts.map(p => p[1]);
+    let lo = Math.min(...ys), hi = Math.max(...ys);
+    if (hi - lo < 10) { const mid = (hi + lo) / 2; lo = mid - 5; hi = mid + 5; }
+    const n = values.length - 1 || 1;
+
+    const px = i => pad + (i / n) * (W - pad * 2);
+    const py = v => H - pad - ((v - lo) / (hi - lo)) * (H - pad * 2);
+
+    const poly = pts.map(p => px(p[0]).toFixed(1) + ',' + py(p[1]).toFixed(1)).join(' ');
+    const last = pts[pts.length - 1];
+    const first = pts[0];
+    const color = last[1] > first[1] ? '#2D6A4F' : (last[1] < first[1] ? '#D00000' : '#74777f');
+
+    return `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">
+        <polyline fill="none" stroke="${color}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" points="${poly}"/>
+        <circle cx="${px(last[0]).toFixed(1)}" cy="${py(last[1]).toFixed(1)}" r="2.8" fill="${color}"/>
+    </svg>`;
+}
+
 function recalcRecap() {
     const tw = {};
     document.querySelectorAll('.topic-weight').forEach(i => tw[i.dataset.topic] = parseFloat(i.value || 0));
@@ -140,12 +200,61 @@ function recalcRecap() {
         tr.querySelector('.materi-avg').textContent = topicWeightSum > 0 ? Math.round(sum / topicWeightSum) : '-';
 
         const total = topicWeightSum + aw;
-        tr.querySelector('.final-cell').textContent = total > 0
+        const final = total > 0
             ? Math.min(100, Math.round((sum + asas * aw) / total) + Math.round(extra))
-            : '-';
+            : null;
+        tr.querySelector('.final-cell').textContent = final === null ? '-' : final;
+
+        // Tren: riwayat semester lalu + nilai akhir semester ini
+        const history = [];
+        let lastPrev = null;
+        tr.querySelectorAll('.prev-input').forEach(inp => {
+            const v = inp.value === '' ? null : parseFloat(inp.value);
+            history.push(v);
+            if (v !== null) lastPrev = v;
+        });
+        history.push(final);
+
+        const cell = tr.querySelector('.trend-cell');
+        if (final === null || lastPrev === null) {
+            cell.innerHTML = '<span class="text-on-surface-variant text-xs">-</span>';
+            return;
+        }
+
+        const d = final - lastPrev;
+        const badge = d > 0
+            ? `<span class="text-status-success font-bold text-xs flex items-center"><span class="material-symbols-outlined text-[16px]">arrow_upward</span>+${d}</span>`
+            : d < 0
+                ? `<span class="text-status-error font-bold text-xs flex items-center"><span class="material-symbols-outlined text-[16px]">arrow_downward</span>${d}</span>`
+                : `<span class="text-on-surface-variant font-bold text-xs flex items-center"><span class="material-symbols-outlined text-[16px]">drag_handle</span>0</span>`;
+
+        cell.innerHTML = badge + sparkline(history);
     });
 }
-document.querySelectorAll('.topic-weight, #asas-weight, .asas-input, .extra-input').forEach(i => i.addEventListener('input', recalcRecap));
+
+document.querySelectorAll('.topic-weight, #asas-weight, .asas-input, .extra-input, .prev-input')
+    .forEach(i => i.addEventListener('input', recalcRecap));
+
+// Tempel satu kolom dari Excel ke kolom semester lalu
+document.querySelectorAll('.prev-input').forEach(input => {
+    input.addEventListener('paste', function (e) {
+        const text = (e.clipboardData || window.clipboardData).getData('text');
+        if (!text.includes('\n') && !text.includes('\t')) return;
+
+        e.preventDefault();
+        const rows = text.split(/\r?\n/).map(r => r.trim()).filter(r => r.length > 0);
+        const sem = this.dataset.sem;
+        const start = parseInt(this.dataset.row);
+
+        rows.forEach((val, i) => {
+            const target = document.querySelector(`.prev-input[data-sem="${sem}"][data-row="${start + i}"]`);
+            if (target) target.value = val.split('\t')[0];
+        });
+        recalcRecap();
+    });
+});
+
+recalcRecap();
 </script>
 @endif
 @endsection

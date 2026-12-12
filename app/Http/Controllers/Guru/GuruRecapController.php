@@ -4,10 +4,12 @@ namespace App\Http\Controllers\Guru;
 use App\Http\Controllers\Controller;
 use App\Models\AcademicYear;
 use App\Models\AsasScore;
+use App\Models\PreviousSemesterGrade;
 use App\Models\RecapExtra;
 use App\Models\RecapWeight;
 use App\Models\SchoolClass;
 use App\Services\GradeCalculator;
+use App\Support\SemesterHelper;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
@@ -40,6 +42,21 @@ class GuruRecapController extends Controller
         return AcademicYear::active();
     }
 
+    /** Nilai semester lalu untuk daftar siswa: [student_id => [semester_number => score]] */
+    protected function previousGrades(SchoolClass $kelas, array $studentIds, array $semesters)
+    {
+        if (empty($semesters)) {
+            return collect();
+        }
+
+        return PreviousSemesterGrade::whereIn('student_id', $studentIds)
+            ->where('track', SemesterHelper::track($kelas))
+            ->whereIn('semester_number', $semesters)
+            ->get()
+            ->groupBy('student_id')
+            ->map(fn($g) => $g->pluck('score', 'semester_number'));
+    }
+
     public function index()
     {
         $teacherId = Auth::guard('guru')->id();
@@ -56,12 +73,22 @@ class GuruRecapController extends Controller
         $period = $this->period($request);
         abort_unless($period, 422, 'Belum ada tahun ajaran aktif. Hubungi Admin.');
 
+        $recap = GradeCalculator::classRecap($kelas, null, $period->id);
+
+        $current = SemesterHelper::number($kelas->jenjang, $period->semester);
+        $semesters = SemesterHelper::previousSemesters($kelas, $current);
+        $prev = $this->previousGrades($kelas, collect($recap['rows'])->pluck('student_id')->all(), $semesters);
+
         return view('guru.rekap.show', [
             'kelas' => $kelas,
-            'recap' => GradeCalculator::classRecap($kelas, null, $period->id),
+            'recap' => $recap,
             'period' => $period,
             'periods' => AcademicYear::orderByDesc('start_date')->orderByDesc('id')->get(),
             'isReadOnly' => $period->id !== AcademicYear::activeId(),
+            'current' => $current,
+            'semesters' => $semesters,
+            'prev' => $prev,
+            'isAdvanced' => SemesterHelper::isAdvanced($kelas),
         ] + $this->nav());
     }
 
@@ -80,6 +107,8 @@ class GuruRecapController extends Controller
             'asas.*' => 'nullable|numeric|min:0|max:100',
             'extra' => 'nullable|array',
             'extra.*' => 'nullable|numeric|min:0|max:100',
+            'prev' => 'nullable|array',
+            'prev.*.*' => 'nullable|numeric|min:0|max:100',
         ]);
 
         foreach ($request->input('topic_weights', []) as $topicId => $w) {
@@ -106,7 +135,6 @@ class GuruRecapController extends Controller
             );
         }
 
-        // Tambahan tugas pasca ASAS: kosong atau 0 menghapus catatan
         foreach ($request->input('extra', []) as $studentId => $points) {
             $points = ($points === null || $points === '') ? 0 : (int) round((float) $points);
 
@@ -121,7 +149,36 @@ class GuruRecapController extends Controller
             );
         }
 
-        return redirect()->route('guru.rekap.show', $kelas)->with('status', 'Bobot, nilai ASAS, dan tambahan berhasil disimpan.');
+        // Nilai semester lalu (kolom riwayat di rekap)
+        $track = SemesterHelper::track($kelas);
+        $allowed = SemesterHelper::previousSemesters($kelas, SemesterHelper::number($kelas->jenjang, $active->semester));
+        $classStudents = $kelas->students()->pluck('students.id')->map(fn($v) => (int) $v)->all();
+
+        foreach ($request->input('prev', []) as $studentId => $bySemester) {
+            if (!in_array((int) $studentId, $classStudents, true)) {
+                continue;
+            }
+
+            foreach ($bySemester as $semNo => $score) {
+                $semNo = (int) $semNo;
+                if (!in_array($semNo, $allowed, true)) {
+                    continue;
+                }
+
+                if ($score === null || $score === '') {
+                    PreviousSemesterGrade::where('student_id', $studentId)
+                        ->where('track', $track)->where('semester_number', $semNo)->delete();
+                    continue;
+                }
+
+                PreviousSemesterGrade::updateOrCreate(
+                    ['student_id' => $studentId, 'track' => $track, 'semester_number' => $semNo],
+                    ['score' => (int) round((float) $score)]
+                );
+            }
+        }
+
+        return redirect()->route('guru.rekap.show', $kelas)->with('status', 'Bobot, nilai ASAS, tambahan, dan nilai semester lalu berhasil disimpan.');
     }
 
     public function export(Request $request, SchoolClass $kelas)
@@ -133,31 +190,48 @@ class GuruRecapController extends Controller
 
         $recap = GradeCalculator::classRecap($kelas, null, $period->id);
 
+        $current = SemesterHelper::number($kelas->jenjang, $period->semester);
+        $semesters = SemesterHelper::previousSemesters($kelas, $current);
+        $prev = $this->previousGrades($kelas, collect($recap['rows'])->pluck('student_id')->all(), $semesters);
+
         $spreadsheet = new Spreadsheet();
         $sheet = $spreadsheet->getActiveSheet();
         $sheet->setTitle('Rekap');
 
         $col = 1;
         $sheet->setCellValue([$col++, 1], 'Nama Siswa');
+        foreach ($semesters as $sem) {
+            $sheet->setCellValue([$col++, 1], 'Semester ' . $sem);
+        }
         foreach ($recap['topics'] as $t) {
             $sheet->setCellValue([$col++, 1], $t->title . ' (bobot ' . $recap['topicWeights'][$t->id] . ')');
         }
         $sheet->setCellValue([$col++, 1], 'Rata-rata Materi');
         $sheet->setCellValue([$col++, 1], 'ASAS (bobot ' . $recap['asasWeight'] . ')');
         $sheet->setCellValue([$col++, 1], 'Tambahan Pasca ASAS');
-        $sheet->setCellValue([$col, 1], 'Nilai Akhir');
+        $sheet->setCellValue([$col++, 1], 'Nilai Akhir' . ($current ? ' (Semester ' . $current . ')' : ''));
+        $sheet->setCellValue([$col, 1], 'Selisih dari Semester Lalu');
 
         $r = 2;
         foreach ($recap['rows'] as $row) {
             $col = 1;
             $sheet->setCellValue([$col++, $r], $row['name']);
+
+            $lastPrev = null;
+            foreach ($semesters as $sem) {
+                $v = $prev[$row['student_id']][$sem] ?? null;
+                if ($v !== null) $lastPrev = (int) $v;
+                $sheet->setCellValue([$col++, $r], $v ?? '-');
+            }
+
             foreach ($recap['topics'] as $t) {
                 $sheet->setCellValue([$col++, $r], $row['finals'][$t->id] ?? '-');
             }
             $sheet->setCellValue([$col++, $r], $row['materi_avg'] ?? '-');
             $sheet->setCellValue([$col++, $r], $row['asas'] ?? '-');
             $sheet->setCellValue([$col++, $r], $row['extra'] > 0 ? $row['extra'] : 0);
-            $sheet->setCellValue([$col, $r], $row['final'] ?? '-');
+            $sheet->setCellValue([$col++, $r], $row['final'] ?? '-');
+            $sheet->setCellValue([$col, $r], ($row['final'] !== null && $lastPrev !== null) ? $row['final'] - $lastPrev : '-');
             $r++;
         }
 

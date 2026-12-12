@@ -3,7 +3,7 @@
 
 @section('dashboard-content')
 <h1 class="font-headline text-2xl font-bold text-navy-deep">Rekap Nilai Kelas</h1>
-<p class="text-on-surface-variant">Pilih kelas untuk melihat nilai akhir tiap materi, mengatur bobot, dan mengisi ASAS.</p>
+<p class="text-on-surface-variant">Pilih kelas untuk melihat nilai akhir tiap materi, mengatur bobot, mengisi ASAS, tambahan, dan nilai semester lalu, serta memantau naik-turun nilai.</p>
 
 <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
     @forelse ($classes as $c)

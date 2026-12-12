@@ -37,7 +37,6 @@ use Illuminate\Support\Facades\Route;
 use App\Http\Controllers\Guru\GuruRecapController;
 use App\Http\Controllers\Admin\AdminAcademicYearController;
 use App\Http\Controllers\Admin\AdminBackupController;
-use App\Http\Controllers\Guru\GuruPreviousGradeController;
 use App\Http\Controllers\Admin\AdminPasswordResetController;
 use App\Http\Controllers\Admin\AdminImpersonateController;
 use App\Http\Controllers\Admin\AdminWorkReviewController;
@@ -163,9 +162,7 @@ Route::prefix('guru')->name('guru.')->group(function () {
         Route::post('/rekap-nilai/{kelas}', [GuruRecapController::class, 'save'])->name('rekap.save');
         Route::get('/rekap-nilai/{kelas}/export', [GuruRecapController::class, 'export'])->name('rekap.export');
 
-        Route::get('/nilai-semester-lalu', [GuruPreviousGradeController::class, 'index'])->name('nilai-lalu.index');
-        Route::get('/nilai-semester-lalu/{kelas}', [GuruPreviousGradeController::class, 'show'])->name('nilai-lalu.show');
-        Route::post('/nilai-semester-lalu/{kelas}', [GuruPreviousGradeController::class, 'save'])->name('nilai-lalu.save');
+        Route::redirect('/nilai-semester-lalu', '/guru/rekap-nilai', 301)->name('nilai-lalu.index');
     });
 });
 
