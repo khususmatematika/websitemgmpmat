@@ -9,6 +9,7 @@ use App\Models\RecapExtra;
 use App\Models\RecapWeight;
 use App\Models\SchoolClass;
 use App\Services\GradeCalculator;
+use App\Support\CompetencyDescription;
 use App\Support\SemesterHelper;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -210,7 +211,9 @@ class GuruRecapController extends Controller
         $sheet->setCellValue([$col++, 1], 'ASAS (bobot ' . $recap['asasWeight'] . ')');
         $sheet->setCellValue([$col++, 1], 'Tambahan Pasca ASAS');
         $sheet->setCellValue([$col++, 1], 'Nilai Akhir' . ($current ? ' (Semester ' . $current . ')' : ''));
-        $sheet->setCellValue([$col, 1], 'Selisih dari Semester Lalu');
+        $sheet->setCellValue([$col++, 1], 'Selisih dari Semester Lalu');
+        $descCol = $col;
+        $sheet->setCellValue([$descCol, 1], 'Deskripsi Capaian');
 
         $r = 2;
         foreach ($recap['rows'] as $row) {
@@ -231,9 +234,18 @@ class GuruRecapController extends Controller
             $sheet->setCellValue([$col++, $r], $row['asas'] ?? '-');
             $sheet->setCellValue([$col++, $r], $row['extra'] > 0 ? $row['extra'] : 0);
             $sheet->setCellValue([$col++, $r], $row['final'] ?? '-');
-            $sheet->setCellValue([$col, $r], ($row['final'] !== null && $lastPrev !== null) ? $row['final'] - $lastPrev : '-');
+            $sheet->setCellValue([$col++, $r], ($row['final'] !== null && $lastPrev !== null) ? $row['final'] - $lastPrev : '-');
+
+            $sheet->setCellValue([$descCol, $r], CompetencyDescription::build($row['finals'], $recap['topics']));
+            $sheet->getStyle([$descCol, $r])->getAlignment()->setWrapText(true)->setVertical('top');
+
             $r++;
         }
+
+        // Kolom deskripsi dilebarkan agar kalimatnya terbaca
+        $sheet->getColumnDimensionByColumn($descCol)->setWidth(70);
+        $sheet->getColumnDimensionByColumn(1)->setWidth(32);
+        $sheet->getStyle([$descCol, 1])->getAlignment()->setWrapText(true);
 
         $filename = 'Rekap-Nilai-' . str_replace([' ', '/'], '-', $kelas->name . '-' . $period->name . '-' . $period->semester) . '.xlsx';
         $tempPath = storage_path('app/temp-' . $filename);
